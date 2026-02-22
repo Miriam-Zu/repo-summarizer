@@ -3,7 +3,7 @@ import re
 import httpx
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from typing import Optional
 import json
 
@@ -390,7 +390,6 @@ async def call_llm(prompt: str) -> dict:
 
 @app.post("/summarize")
 async def summarize(request: SummarizeRequest):
-    from fastapi.responses import JSONResponse
 
     try:
         owner, repo = parse_github_url(request.github_url)
@@ -411,12 +410,21 @@ async def summarize(request: SummarizeRequest):
         result = await call_llm(prompt)
     except ValueError as e:
         return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
-    except json.JSONDecodeError:
-        return JSONResponse(status_code=500, content={"status": "error", "message": "LLM returned invalid JSON response"})
+    except (json.JSONDecodeError, ValidationError):
+        return JSONResponse(status_code=500, content={"status": "error", "message": "LLM returned invalid or malformed JSON response"})
     except Exception as e:
         return JSONResponse(status_code=500, content={"status": "error", "message": f"LLM call failed: {str(e)}"})
 
-    return Response(content=json.dumps(result.dict(), indent=2), media_type="application/json")
+    #return Response(content=json.dumps(result.dict(), indent=2), media_type="application/json")
+    output = result.model_dump()
+    output_str = (
+    '{\n'
+    f'  "summary": {json.dumps(output["summary"])},\n'
+    f'  "technologies": {json.dumps(output["technologies"])},\n'
+    f'  "structure": {json.dumps(output["structure"])}\n'
+    '}'
+    )
+    return Response(content=output_str, media_type="application/json")
     
 @app.get("/health")
 async def health():
